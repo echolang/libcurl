@@ -3,7 +3,7 @@
 An HTTP client for Echo, on libcurl's easy interface. Build a `curl::Request` and `send` it.
 
 ```bash
-epm add --git https://github.com/echolang/libcurl.git --range ^1.0.0
+epm add echolang/libcurl
 epm install
 ```
 

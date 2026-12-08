@@ -13,7 +13,7 @@ The namespace is `curl`. The whole thing is written in Echo: the callbacks libcu
 From your project directory:
 
 ```bash
-epm add echolang/libcurl --git https://github.com/echolang/libcurl --range ^1.0
+epm add echolang/libcurl
 ```
 
 That's the Echo side. The C side is the libcurl on your machine, and on macOS that's already done. Linux and Windows need one more step, and [Finding libcurl](./install.md) has it.

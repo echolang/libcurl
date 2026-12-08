@@ -38,7 +38,7 @@ echo "{$res->status} in {$res->seconds:.3f}s"; // 200 in 0.183s
 That `guard` is the error handling. There's no exception to catch: `send` hands back the response or the reason it couldn't. [Getting started](/guide/) builds from there.
 
 ```bash
-epm add echolang/libcurl --git https://github.com/echolang/libcurl --range ^1.0
+epm add echolang/libcurl
 ```
 
 It's all Echo, with no C shim to compile. The callbacks libcurl calls back into are ordinary Echo functions handed to C. On Linux and Windows the C library needs one extra step, and [Finding libcurl](/guide/install) has it.
