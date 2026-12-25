@@ -76,17 +76,27 @@ private struct Flow
 private function writeChunk(ptr<uint8> $chunk, usize $size, usize $count, ptr<uint8> $user) : usize
 {
     usize $bytes = $size * $count;
-    ptr<string> $out = ptr<string>($user:$);
 
     // a method call through a `ptr<T>` is one of the four spellings of the raw-address
     // promotion, and the one thing `unsafe` exists for. what discharges it: `$user` is
     // the address `perform()` handed curl one statement before calling it, and nothing
     // else writes this option
     unsafe {
+        ptr<string> $out = ptr<string>($user:$);
         $out->append(ptr<const uint8>($chunk:$), $bytes);
     }
 
     return $bytes;
+}
+
+/**
+ * The address of `$at` as the userdata curl hands back to the callbacks. curl writes nothing through it.
+ */
+private function userOf(ptr<Flow> $at) : ptr<uint8>
+{
+    unsafe {
+        return ptr<uint8>($at:$);
+    }
 }
 
 /**
@@ -97,17 +107,17 @@ private function writeChunk(ptr<uint8> $chunk, usize $size, usize $count, ptr<ui
  * send one, or a gzip body that inflates, would otherwise grow the buffer without limit.
  * These are the decoded bytes, which is what actually costs memory.
  */
-private function writeBody(ptr<uint8> $chunk, usize $size, usize $count, ptr<uint8> $user) : usize
+private function writeBody(ptr<const uint8> $data, usize $size, usize $count, ptr<uint8> $user) : usize
 {
     usize $bytes = $size * $count;
     int64 $wide = $bytes as int64;
-    ptr<Flow> $flow = ptr<Flow>($user:$);
-    ptr<const uint8> $data = ptr<const uint8>($chunk:$);
 
     // what discharges every promotion in here: `$user` is the address of this handle's `Flow`,
     // which `perform()` handed curl one statement before calling it, and nothing else writes
     // this option
     unsafe {
+        ptr<Flow> $flow = ptr<Flow>($user:$);
+
         $flow->received = $flow->received + $wide;
 
         if ($flow->cap > 0 && $flow->received > $flow->cap) {
@@ -159,10 +169,11 @@ private function writeBody(ptr<uint8> $chunk, usize $size, usize $count, ptr<uin
 private function readBody(ptr<uint8> $buffer, usize $size, usize $count, ptr<uint8> $user) : usize
 {
     usize $room = $size * $count;
-    ptr<Flow> $flow = ptr<Flow>($user:$);
 
     // same promise as `writeBody`: `$user` is this handle's `Flow`, set by `perform()`
     unsafe {
+        ptr<Flow> $flow = ptr<Flow>($user:$);
+
         match ($flow->source) {
             Source::file($path) => {
                 std::io::file $in = guard $flow->in else {
@@ -217,10 +228,10 @@ private function readBody(ptr<uint8> $buffer, usize $size, usize $count, ptr<uin
  */
 private function xferInfo(ptr<uint8> $user, int64 $downTotal, int64 $downNow, int64 $upTotal, int64 $upNow) : int32
 {
-    ptr<Flow> $flow = ptr<Flow>($user:$);
-
     // same promise as `writeBody`: `$user` is this handle's `Flow`, set by `perform()`
     unsafe {
+        ptr<Flow> $flow = ptr<Flow>($user:$);
+
         function<bool(const Progress&)> $report = guard $flow->progress else {
             return 0;
         }
@@ -757,9 +768,8 @@ public struct Easy
         $this->flow->offset = 0;
         $this->headBuf->clear();
 
-        ptr<Flow> $flowSink = &$this->flow;
+        ptr<uint8> $user = userOf(&$this->flow);
         ptr<string> $headSink = &$this->headBuf;
-        ptr<uint8> $user = ptr<uint8>($flowSink:$);
 
         // the source opens before the sink, so a missing upload never truncates the download path
         guard $this->wireSource($user) else ($e) {
@@ -774,13 +784,17 @@ public struct Easy
             return .error($e);
         }
 
-        extern function<usize(ptr<uint8>, usize, usize, ptr<uint8>)> $body = &writeBody;
+        extern function<usize(ptr<const uint8>, usize, usize, ptr<uint8>)> $body = &writeBody;
         extern function<usize(ptr<uint8>, usize, usize, ptr<uint8>)> $header = &writeChunk;
 
         cSetopt($this->handle, OPT_WRITEFUNCTION, [$body]);
         cSetopt($this->handle, OPT_WRITEDATA, [$user]);
         cSetopt($this->handle, OPT_HEADERFUNCTION, [$header]);
-        cSetopt($this->handle, OPT_HEADERDATA, [ptr<uint8>($headSink:$)]);
+
+        // curl hands this address back to `writeChunk` and writes nothing through it itself
+        unsafe {
+            cSetopt($this->handle, OPT_HEADERDATA, [ptr<uint8>($headSink:$)]);
+        }
 
         // libcurl's progress meter stays off unless someone is listening
         if ($this->flow->progress != null) {
@@ -1098,11 +1112,6 @@ private class Script
     }
 }
 
-private function userOf(ptr<Flow> $at) : ptr<uint8>
-{
-    return ptr<uint8>($at:$);
-}
-
 /**
  * Calls `readBody` with a buffer of `$room` bytes until it answers 0, and joins what it wrote.
  */
@@ -1135,9 +1144,7 @@ private function drain(ptr<Flow> $flow, usize $room) : string
  */
 private function deliver(ptr<Flow> $flow, const string& $text) : usize
 {
-    ptr<const uint8> $data = $text->data();
-
-    return writeBody(ptr<uint8>($data:$), 1, $text->size(), userOf($flow));
+    return writeBody($text->data(), 1, $text->size(), userOf($flow));
 }
 
 private function scratchPath(const string& $name) : string
